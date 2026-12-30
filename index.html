@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Duelo de Regalos: decide regalos en México mediante duelos rápidos A vs B. Sin registro, sin publicidad, sin compras y con modo offline PWA.">
+  <meta name="theme-color" content="#EA580C">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <title>Duelo de Regalos</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <nav class="nav" role="tablist" aria-label="Navegación principal">
+      <button class="nav-item" role="tab" id="tab-duel" aria-controls="panel-duel" aria-selected="true" data-tab="duel">
+        <span class="nav-pill" aria-hidden="true">⚔️</span>
+        <span>Duelo</span>
+      </button>
+      <button class="nav-item" role="tab" id="tab-profile" aria-controls="panel-profile" aria-selected="false" data-tab="profile">
+        <span class="nav-pill" aria-hidden="true">🎯</span>
+        <span>Perfil</span>
+      </button>
+      <button class="nav-item" role="tab" id="tab-saved" aria-controls="panel-saved" aria-selected="false" data-tab="saved">
+        <span class="nav-pill" aria-hidden="true">⭐</span>
+        <span>Guardados</span>
+        <span class="nav-badge" id="saved-count-badge" hidden>0</span>
+      </button>
+      <button class="nav-item" role="tab" id="tab-sources" aria-controls="panel-sources" aria-selected="false" data-tab="sources">
+        <span class="nav-pill" aria-hidden="true">🔎</span>
+        <span>Fuentes</span>
+      </button>
+    </nav>
+
+    <div class="workspace-col">
+      <header class="topbar">
+        <div class="brand">
+          <img src="./icons/icon.svg" alt="" class="brand-icon" width="36" height="36">
+          <div class="brand-text">
+            <h1 class="brand-title">Duelo de Regalos</h1>
+            <span class="brand-subtitle" id="header-status">Ideas locales · Sin anuncios · PWA</span>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="icon-btn" id="btn-theme" aria-label="Cambiar tema">
+            <span id="theme-icon" aria-hidden="true">🌓</span>
+            <span id="theme-label">Sistema</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <!-- Panel Duelo -->
+        <section class="panel is-active" id="panel-duel" role="tabpanel" aria-labelledby="tab-duel">
+          <div class="notice-banner" id="duel-source-banner">
+            <span aria-hidden="true">ℹ️</span>
+            <span>Catálogo real automático desactivado (sin backend). Usando ideas locales sin precios inventados y enlaces externos directos a tiendas MX.</span>
+          </div>
+
+          <div class="duel-header">
+            <div class="round-chips">
+              <span class="chip is-primary" id="chip-round">Ronda 1</span>
+              <span class="chip" id="chip-remaining">0 en cola</span>
+              <span class="chip is-secondary" id="chip-mode">Sorpréndeme</span>
+            </div>
+            <div class="header-quick-actions">
+              <button type="button" class="btn btn-tonal btn-sm" id="btn-surprise">🎲 Sorpréndeme</button>
+              <button type="button" class="btn btn-tonal btn-sm" id="btn-open-manual">＋ Agregar</button>
+              <button type="button" class="btn btn-outlined btn-sm" id="btn-restart">↻ Reiniciar</button>
+            </div>
+          </div>
+
+          <div id="duel-container" aria-live="polite"></div>
+
+          <div class="duel-controls" id="duel-controls">
+            <button type="button" class="btn btn-outlined" id="btn-neither">Ninguno</button>
+            <button type="button" class="btn btn-tonal" id="btn-undo" disabled>↶ Deshacer</button>
+          </div>
+          <p class="last-decision" id="last-decision" aria-live="polite"></p>
+        </section>
+
+        <!-- Panel Perfil -->
+        <section class="panel" id="panel-profile" role="tabpanel" aria-labelledby="tab-profile">
+          <div class="surface-card">
+            <h2 class="section-title">Perfil opcional del destinatario</h2>
+            <p class="section-subtitle">Todos los campos son opcionales. Tu alias, género y edad se quedan exclusivamente en este dispositivo y nunca se envían a búsquedas externas.</p>
+
+            <form id="profile-form" novalidate>
+              <div class="form-grid cols-2">
+                <div class="field">
+                  <label for="pf-alias">Alias local (opcional)</label>
+                  <input id="pf-alias" type="text" maxlength="40" placeholder="Ej. Mamá, Amigo secreto">
+                  <span class="field-help">Nunca sale de tu navegador.</span>
+                </div>
+                <div class="field">
+                  <label for="pf-gender">Identidad / género (opcional)</label>
+                  <select id="pf-gender"></select>
+                </div>
+                <div class="field">
+                  <label for="pf-age-range">Rango de edad (opcional)</label>
+                  <select id="pf-age-range"></select>
+                </div>
+                <div class="field">
+                  <label for="pf-exact-age">Edad exacta (opcional, solo local)</label>
+                  <input id="pf-exact-age" type="number" min="0" max="120" step="1" placeholder="Ej. 32">
+                </div>
+                <div class="field">
+                  <label for="pf-occasion">Ocasión (opcional)</label>
+                  <select id="pf-occasion"></select>
+                </div>
+                <div class="field">
+                  <label for="pf-min">Presupuesto mínimo MXN (opcional)</label>
+                  <input id="pf-min" type="number" min="0" step="1" placeholder="Ej. 250">
+                </div>
+                <div class="field">
+                  <label for="pf-max">Presupuesto máximo MXN (opcional)</label>
+                  <input id="pf-max" type="number" min="0" step="1" placeholder="Ej. 1000">
+                </div>
+              </div>
+
+              <div class="notice-banner is-error" id="profile-budget-error" role="alert" hidden></div>
+
+              <hr class="divider">
+
+              <div class="field">
+                <label>Gustos / intereses</label>
+                <div class="chip-group" id="pf-interests"></div>
+              </div>
+
+              <hr class="divider">
+
+              <div class="field">
+                <label>Exclusiones (evitar en sugerencias)</label>
+                <div class="chip-group" id="pf-exclusions"></div>
+              </div>
+
+              <hr class="divider">
+
+              <div class="field">
+                <label>Tiendas MX preferidas</label>
+                <div class="chip-group" id="pf-stores"></div>
+              </div>
+
+              <div class="duel-controls">
+                <button type="submit" class="btn btn-primary">Guardar e iniciar duelo</button>
+                <button type="button" class="btn btn-secondary" id="btn-profile-surprise">Sorpréndeme sin perfil</button>
+                <button type="button" class="btn btn-outlined" id="btn-profile-clear">Limpiar perfil</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- Panel Guardados -->
+        <section class="panel" id="panel-saved" role="tabpanel" aria-labelledby="tab-saved">
+          <div class="surface-card">
+            <h2 class="section-title">Favoritos guardados</h2>
+            <p class="section-subtitle">Persistidos localmente en tu navegador (IndexedDB / LocalStorage).</p>
+            <div class="list-stack" id="favorites-list"></div>
+          </div>
+
+          <div class="surface-card">
+            <h2 class="section-title">Caché persistente local (manuales y productos)</h2>
+            <p class="section-subtitle">Conserva productos incluso fuera de tu presupuesto actual y permite buscar por similitud de tags o texto antes de filtrar.</p>
+            <div class="form-grid cols-2">
+              <div class="field">
+                <label for="cache-search">Buscar por tags o texto</label>
+                <input id="cache-search" type="search" placeholder="Ej. café, termo, lectura">
+              </div>
+              <div class="field">
+                <label for="cache-budget-filter">Filtro de presupuesto</label>
+                <select id="cache-budget-filter">
+                  <option value="all">Mostrar todos (incluye fuera de presupuesto)</option>
+                  <option value="budget">Filtrar por presupuesto MXN del perfil</option>
+                </select>
+              </div>
+            </div>
+            <div class="list-stack" id="cache-list"></div>
+          </div>
+
+          <div class="surface-card">
+            <div class="duel-header">
+              <div>
+                <h2 class="section-title">Historial local de duelos</h2>
+                <p class="section-subtitle">Últimos ganadores registrados en este dispositivo.</p>
+              </div>
+              <button type="button" class="btn btn-outlined btn-sm" id="btn-clear-history">Limpiar historial</button>
+            </div>
+            <div class="list-stack" id="history-list"></div>
+          </div>
+        </section>
+
+        <!-- Panel Fuentes -->
+        <section class="panel" id="panel-sources" role="tabpanel" aria-labelledby="tab-sources">
+          <div class="surface-card">
+            <h2 class="section-title">Estado de fuentes y backend opcional</h2>
+            <div class="notice-banner is-warn" id="backend-status-box"></div>
+            <p class="section-subtitle">
+              Esta versión web pública funciona completa sin servidor, sin registro, sin cookies de terceros, sin analytics y sin claves API.
+              Los enlaces a tiendas MX son visibles, no afiliados y se abren solo cuando tú lo decides.
+            </p>
+            <div class="form-grid cols-2">
+              <div class="field">
+                <label>Modo offline local</label>
+                <button type="button" class="toggle-chip" id="btn-offline-toggle" aria-pressed="false">Modo offline: Desactivado</button>
+                <span class="field-help">Al activarlo, se bloquea la apertura accidental de enlaces externos desde el diálogo de búsqueda.</span>
+              </div>
+              <div class="field">
+                <label>Estado de red del navegador</label>
+                <div class="chip" id="network-status-chip">En línea</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="surface-card">
+            <h2 class="section-title">Sugerencias deterministas y enlaces externos MX</h2>
+            <p class="section-subtitle">Generadas con tus intereses y ocasión genérica (nunca alias, género ni edad exacta).</p>
+            <div class="chip-group" id="suggested-queries"></div>
+            <div class="store-links" id="sources-store-links"></div>
+          </div>
+
+          <div class="surface-card">
+            <h2 class="section-title">Alta manual segura (solo HTTPS)</h2>
+            <p class="section-subtitle">Agrega productos que encontraste en tiendas MX. Si escribes un precio, se marca como «Precio por confirmar» con la fecha de hoy.</p>
+            <form id="manual-form-inline" novalidate>
+              <div class="form-grid cols-2">
+                <div class="field">
+                  <label for="mf-title">Título del regalo *</label>
+                  <input id="mf-title" type="text" maxlength="160" required placeholder="Ej. Termo térmico 600 ml">
+                </div>
+                <div class="field">
+                  <label for="mf-price">Precio estimado MXN (opcional)</label>
+                  <input id="mf-price" type="number" min="0" step="0.01" placeholder="Ej. 499">
+                </div>
+                <div class="field">
+                  <label for="mf-store">Tienda (opcional)</label>
+                  <input id="mf-store" type="text" maxlength="80" placeholder="Ej. Amazon México">
+                </div>
+                <div class="field">
+                  <label for="mf-url">Enlace HTTPS (opcional)</label>
+                  <input id="mf-url" type="url" placeholder="https://www.amazon.com.mx/...">
+                </div>
+                <div class="field">
+                  <label for="mf-tags">Tags separados por coma (opcional)</label>
+                  <input id="mf-tags" type="text" maxlength="160" placeholder="café, viaje, oficina">
+                </div>
+                <div class="field">
+                  <label for="mf-reason">Motivo breve (opcional)</label>
+                  <input id="mf-reason" type="text" maxlength="200" placeholder="Ej. Práctico para el trabajo diario">
+                </div>
+              </div>
+              <div class="notice-banner is-error" id="manual-error" role="alert" hidden></div>
+              <div class="duel-controls">
+                <button type="submit" class="btn btn-primary">Guardar e incluir en el duelo</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="surface-card">
+            <h2 class="section-title">Privacidad y datos locales</h2>
+            <p class="section-subtitle">No recopilamos telemetría, no usamos cookies de terceros, no hay compras, suscripciones ni créditos.</p>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-clear-all-data">Borrar todos mis datos locales</button>
+          </div>
+        </section>
+
+        <footer class="footer-note">
+          Duelo de Regalos · Proyecto personal no comercial · Sin registro, sin publicidad, sin enlaces afiliados ni checkout.
+        </footer>
+      </main>
+    </div>
+  </div>
+
+  <!-- Diálogo Buscar en tiendas MX -->
+  <dialog class="modal" id="search-modal" aria-labelledby="search-modal-title">
+    <div class="modal-header">
+      <h2 class="modal-title" id="search-modal-title">Buscar en tiendas MX</h2>
+      <button type="button" class="icon-btn" id="btn-close-search" aria-label="Cerrar">✕</button>
+    </div>
+    <p class="section-subtitle">Se abre una búsqueda real en tu navegador sin enviar datos personales (enlaces visibles y no afiliados).</p>
+    <p class="mono" id="search-modal-query"></p>
+    <div class="store-links" id="search-modal-links"></div>
+  </dialog>
+
+  <!-- Diálogo Alta Manual rápido desde Duelo -->
+  <dialog class="modal" id="manual-modal" aria-labelledby="manual-modal-title">
+    <div class="modal-header">
+      <h2 class="modal-title" id="manual-modal-title">Agregar regalo manual</h2>
+      <button type="button" class="icon-btn" id="btn-close-manual" aria-label="Cerrar">✕</button>
+    </div>
+    <form id="manual-form-modal" novalidate>
+      <div class="form-grid">
+        <div class="field">
+          <label for="mm-title">Título del regalo *</label>
+          <input id="mm-title" type="text" maxlength="160" required placeholder="Ej. Taza térmica con tapa">
+        </div>
+        <div class="field">
+          <label for="mm-price">Precio estimado MXN (opcional)</label>
+          <input id="mm-price" type="number" min="0" step="0.01" placeholder="Ej. 350">
+        </div>
+        <div class="field">
+          <label for="mm-store">Tienda (opcional)</label>
+          <input id="mm-store" type="text" maxlength="80" placeholder="Ej. Mercado Libre México">
+        </div>
+        <div class="field">
+          <label for="mm-url">Enlace HTTPS (opcional)</label>
+          <input id="mm-url" type="url" placeholder="https://...">
+        </div>
+        <div class="field">
+          <label for="mm-tags">Tags separados por coma (opcional)</label>
+          <input id="mm-tags" type="text" maxlength="160" placeholder="café, intercambio">
+        </div>
+        <div class="field">
+          <label for="mm-reason">Motivo breve (opcional)</label>
+          <input id="mm-reason" type="text" maxlength="200" placeholder="Ej. Útil y bonito">
+        </div>
+      </div>
+      <div class="notice-banner is-error" id="manual-modal-error" role="alert" hidden></div>
+      <div class="duel-controls">
+        <button type="submit" class="btn btn-primary">Guardar regalo</button>
+        <button type="button" class="btn btn-outlined" id="btn-cancel-manual">Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
