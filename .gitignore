@@ -1,0 +1,33 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+wrangler.toml
+!wrangler.toml.example
+.dev.vars
+
+# Python / local backend runtime data
+__pycache__/
+*.py[cod]
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+backend/data/
+
+# Node / temporary tooling (not required by project)
+node_modules/
+dist/
+coverage/
+*.log
