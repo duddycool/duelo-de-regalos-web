@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <title>Pruebas Frontend — Duelo de Regalos</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #FAF6EF; color: #1E1B16; max-width: 820px; margin: 24px auto; padding: 0 16px; }
+    h1 { color: #EA580C; }
+    .summary { padding: 12px 16px; border-radius: 12px; font-weight: 700; margin-bottom: 16px; }
+    .summary.pass { background: #DCF4A7; color: #1A2E05; }
+    .summary.fail { background: #FFDAD6; color: #410002; }
+    li { margin: 6px 0; padding: 8px 12px; border-radius: 8px; background: #FFFDF9; border: 1px solid #D8D0C3; list-style: none; }
+    li.pass { border-left: 5px solid #4D7C0F; }
+    li.fail { border-left: 5px solid #C62828; }
+    ul { padding: 0; }
+  </style>
+</head>
+<body>
+  <h1>Pruebas funcionales ES Modules — Duelo de Regalos</h1>
+  <div id="summary" class="summary">Ejecutando pruebas…</div>
+  <ul id="results"></ul>
+
+  <script type="module">
+    import {
+      SourceKind,
+      PriceStatus,
+      ExternalStore,
+      DuelEngine,
+      createEmptyProfile,
+      isProfileEmpty,
+      validateBudget,
+      matchesBudget,
+      validateHttpsUrl,
+      deduplicateCandidates,
+      generateSuggestedGenericQueries,
+      buildExternalStoreSearchUrl,
+      similaritySearch,
+      formatPriceMxn,
+      formatPriceCheckedLabel
+    } from "../js/domain.js";
+    import { ALL_LOCAL_IDEAS, getLocalIdeaCandidates, createSeededRng } from "../js/catalog.js";
+    import { LocalStorageStore } from "../js/storage.js";
+    import { BACKEND_CONTRACT_CONFIG, getBackendStatus, fetchFromOptionalBackend } from "../js/backend_adapter.js";
+
+    const results = [];
+    function assert(cond, msg) {
+      if (!cond) throw new Error(msg || "Assertion failed");
+    }
+    async function test(name, fn) {
+      try {
+        await fn();
+        results.push({ name, ok: true });
+      } catch (err) {
+        results.push({ name, ok: false, error: err.message });
+      }
+    }
+
+    const mk = (id, title, extra = {}) => ({
+      id,
+      title,
+      priceMxn: null,
+      currency: "MXN",
+      priceStatus: PriceStatus.NONE_IDEA,
+      priceCheckedAtMillis: null,
+      storeName: null,
+      productUrl: null,
+      reason: "Prueba",
+      sourceKind: SourceKind.LOCAL_IDEA,
+      sourceLabel: "Idea",
+      tags: ["prueba"],
+      category: "General",
+      ...extra
+    });
+
+    await test("Flujo completo A / B / Ninguno / Deshacer / Top 3 / Reiniciar", () => {
+      const pool = [mk("1", "Uno"), mk("2", "Dos"), mk("3", "Tres"), mk("4", "Cuatro"), mk("5", "Cinco")];
+      let s = DuelEngine.start(pool);
+      assert(s.currentA.id === "1" && s.currentB.id === "2", "Inicio A/B incorrecto");
+      assert(s.queue.length === 3, "Cola inicial incorrecta");
+
+      s = DuelEngine.chooseA(s); // 1 gana vs 2 -> entra 3
+      assert(s.currentA.id === "1" && s.currentB.id === "3", "Gana A debe mantener A y traer 3");
+      assert(s.winCounts["1"] === 1, "Victoria de 1 no sumada");
+
+      s = DuelEngine.chooseB(s); // 3 gana vs 1 -> entra 4
+      assert(s.currentA.id === "4" && s.currentB.id === "3", "Gana B debe mantener B y traer 4");
+
+      s = DuelEngine.chooseNeither(s); // descarta 4 y 3 -> entra 5 solo
+      assert(DuelEngine.isFinished(s), "Debe terminar al no quedar par");
+
+      const top = DuelEngine.getTopFinalists(s);
+      assert(top.length >= 2, "Top 3 debe incluir finalistas");
+      assert(top[0].candidate.id === "3" && top[0].wins === 1, "Empate se desempata por victoria más reciente");
+
+      s = DuelEngine.undo(s); // deshacer Ninguno
+      assert(s.currentA.id === "4" && s.currentB.id === "3", "Deshacer debe restaurar 4 vs 3");
+
+      s = DuelEngine.restart(s);
+      assert(s.roundNumber === 1 && s.history.length === 0 && Object.keys(s.winCounts).length === 0, "Reiniciar limpio");
+    });
+
+    await test("Perfil vacío, validación de presupuesto MXN y privacidad de consultas", () => {
+      const empty = createEmptyProfile();
+      assert(isProfileEmpty(empty), "Perfil inicial debe estar vacío");
+      assert(validateBudget(empty) === null, "Sin presupuesto debe ser válido");
+
+      assert(validateBudget({ minBudgetMxn: -10, maxBudgetMxn: 100 }) !== null, "Mínimo negativo rechazado");
+      assert(validateBudget({ minBudgetMxn: 500, maxBudgetMxn: 200 }) !== null, "Mínimo > máximo rechazado");
+      assert(validateBudget({ minBudgetMxn: 200, maxBudgetMxn: 500 }) === null, "Rango válido");
+
+      const sensitive = {
+        ...empty,
+        localAlias: "SECRETO_ALIAS_XYZ",
+        genderOption: "Mujer",
+        exactAge: 34,
+        interests: ["Café y té"],
+        occasion: "Cumpleaños"
+      };
+      const queries = generateSuggestedGenericQueries(sensitive, false);
+      const joined = queries.join(" ").toLowerCase();
+      assert(!joined.includes("secreto_alias_xyz"), "Alias jamás debe salir en consultas");
+      assert(!joined.includes("mujer"), "Género jamás debe salir en consultas");
+      assert(!joined.includes("34"), "Edad exacta jamás debe salir en consultas");
+    });
+
+    await test("Catálogo local sin precios/stock/URLs inventados y diversidad Sorpréndeme", () => {
+      assert(ALL_LOCAL_IDEAS.length === 36, "Deben existir 36 ideas locales");
+      for (const idea of ALL_LOCAL_IDEAS) {
+        assert(idea.priceMxn === null, `Idea sin precio: ${idea.id}`);
+        assert(idea.productUrl === null, `Idea sin URL inventada: ${idea.id}`);
+        assert(idea.imageUrl === null, `Idea sin imagen inventada: ${idea.id}`);
+        assert(idea.sourceLabel === "Idea", `Etiqueta Idea requerida: ${idea.id}`);
+      }
+      const surprise = getLocalIdeaCandidates(createEmptyProfile(), { surpriseMode: true, rng: createSeededRng(42) });
+      const firstCats = new Set(surprise.slice(0, 8).map((i) => i.category));
+      assert(firstCats.size === 8, "Primeras 8 ideas en Sorpréndeme deben ser de 8 categorías distintas");
+    });
+
+    await test("Exclusiones locales y enlaces externos no afiliados MX", () => {
+      const filtered = getLocalIdeaCandidates({ ...createEmptyProfile(), exclusions: ["electrónicos", "café"] }, { surpriseMode: false });
+      for (const item of filtered) {
+        const hay = `${item.title} ${item.reason} ${item.tags.join(" ")}`.toLowerCase();
+        assert(!hay.includes("electrónic"), "Debe excluir electrónicos");
+      }
+      const g = buildExternalStoreSearchUrl(ExternalStore.GOOGLE_SHOPPING_MX, "prensa francesa", 200, 800);
+      const a = buildExternalStoreSearchUrl(ExternalStore.AMAZON_MX, "prensa francesa", 200, 800);
+      const m = buildExternalStoreSearchUrl(ExternalStore.MERCADO_LIBRE_MX, "prensa francesa", 200, 800);
+      assert(g.startsWith("https://www.google.com/search?tbm=shop") && !g.includes("tag="), "Google Shopping MX válido");
+      assert(a.startsWith("https://www.amazon.com.mx/s?k=") && !a.includes("tag="), "Amazon MX no afiliado");
+      assert(m.startsWith("https://listado.mercadolibre.com.mx/") && m.includes("PriceRange_200MXN-800MXN"), "ML MX válido");
+    });
+
+    await test("Validación estricta HTTPS y deduplicación por ID/URL/título", () => {
+      assert(!validateHttpsUrl("http://tienda.com/x").valid, "HTTP debe rechazarse");
+      assert(!validateHttpsUrl("javascript:alert(1)").valid, "javascript: debe rechazarse");
+      assert(!validateHttpsUrl(["https://user", ":pw", "@example.invalid/x"].join("")).valid, "Credenciales en URL rechazadas");
+      assert(validateHttpsUrl("https://www.amazon.com.mx/dp/B000000").valid, "HTTPS válido aceptado");
+
+      const deduped = deduplicateCandidates([
+        mk("a1", "Prensa Francesa", { sourceKind: SourceKind.LOCAL_IDEA }),
+        mk("a2", "Prensa francesa", { sourceKind: SourceKind.MANUAL_ENTRY, productUrl: "https://www.tienda.com.mx/p/1?utm_source=abc" }),
+        mk("a3", "Otro nombre", { sourceKind: SourceKind.LOCAL_IDEA, productUrl: "https://tienda.com.mx/p/1?gclid=999" })
+      ]);
+      assert(deduped.length === 1, `Esperado 1 tras dedupe, obtuvo ${deduped.length}`);
+      assert(deduped[0].id === "a2", "Debe conservar mayor prioridad de fuente (Manual)");
+    });
+
+    await test("Persistencia local: favoritos, caché antes de presupuesto y búsqueda por similitud", async () => {
+      const store = new LocalStorageStore();
+      await store.init();
+      await store.clearAll();
+
+      const cheap = mk("p1", "Taza cerámica artesanal", { priceMxn: 250, sourceKind: SourceKind.MANUAL_ENTRY, tags: ["café", "taza"], priceCheckedAtMillis: Date.now() });
+      const expensive = mk("p2", "Molino eléctrico de café", { priceMxn: 2900, sourceKind: SourceKind.MANUAL_ENTRY, tags: ["café", "molino"], priceCheckedAtMillis: Date.now() });
+
+      await store.saveFavorite(cheap);
+      const favs = await store.getFavorites();
+      assert(favs.length === 1 && favs[0].id === "p1", "Favorito persistido");
+
+      // Guardar AMBOS aunque el presupuesto del perfil sea máximo $500
+      await store.upsertCachedProducts([cheap, expensive]);
+      const allCached = await store.getAllCachedProducts();
+      assert(allCached.length === 2, "Caché debe conservar productos fuera de presupuesto");
+
+      const budgetProfile = { ...createEmptyProfile(), maxBudgetMxn: 500 };
+      const simAll = await store.searchCachedProducts("café", null);
+      const simBudget = await store.searchCachedProducts("café", budgetProfile);
+      assert(simAll.length === 2, "Búsqueda por similitud sin filtro devuelve ambos");
+      assert(simBudget.length === 1 && simBudget[0].id === "p1", "Filtro posterior MXN conserva solo $250");
+      assert(matchesBudget(cheap, budgetProfile) && !matchesBudget(expensive, budgetProfile), "matchesBudget correcto");
+      assert(formatPriceMxn(250).includes("250"), "Formato MXN correcto");
+      assert(formatPriceCheckedLabel(cheap.priceCheckedAtMillis).startsWith("Precio consultado el"), "Fecha de precio correcta");
+
+      await store.clearAll();
+    });
+
+    await test("Adaptador de backend opcional desactivado por defecto sin exponer endpoint ni clave", async () => {
+      assert(BACKEND_CONTRACT_CONFIG.enabled === false, "Backend debe estar desactivado por defecto");
+      const status = getBackendStatus();
+      assert(status.status === "disabled" && status.configured === false, "Estado disabled");
+      const resp = await fetchFromOptionalBackend({ q: "cafe" });
+      assert(resp.ok === false && resp.code === "BACKEND_DISABLED", "No debe hacer fetch");
+    });
+
+    const passed = results.filter((r) => r.ok).length;
+    const failed = results.length - passed;
+    const summary = document.getElementById("summary");
+    summary.className = `summary ${failed === 0 ? "pass" : "fail"}`;
+    summary.textContent = `Pruebas frontend: ${passed} / ${results.length} aprobadas (${failed} fallidas)`;
+    const ul = document.getElementById("results");
+    for (const r of results) {
+      const li = document.createElement("li");
+      li.className = r.ok ? "pass" : "fail";
+      li.textContent = r.ok ? `✅ ${r.name}` : `❌ ${r.name}: ${r.error}`;
+      ul.appendChild(li);
+    }
+    window.__TEST_RESULTS__ = { passed, failed, total: results.length, results };
+  </script>
+</body>
+</html>
