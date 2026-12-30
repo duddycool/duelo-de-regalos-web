@@ -1,0 +1,17 @@
+# Ejemplo de configuración Cloudflare Workers (NO desplegar ni commitear secretos).
+name = "duelo-de-regalos-proxy-example"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://TU_USUARIO.github.io"
+
+# Secretos: definir únicamente vía `wrangler secret put CATALOG_API_KEY` (jamás aquí).
+
+[[durable_objects.bindings]]
+name = "QUOTA_COORDINATOR"
+class_name = "QuotaCoordinator"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["QuotaCoordinator"]
