@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Duelo de Regalos">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="168" fill="#FAF6EF"/>
+  <!-- Bow -->
+  <ellipse cx="212" cy="148" rx="44" ry="26" transform="rotate(-18 212 148)" fill="none" stroke="#4D7C0F" stroke-width="20"/>
+  <ellipse cx="300" cy="148" rx="44" ry="26" transform="rotate(18 300 148)" fill="none" stroke="#4D7C0F" stroke-width="20"/>
+  <circle cx="256" cy="158" r="20" fill="#84CC16"/>
+  <!-- Gift box split A / B -->
+  <rect x="150" y="218" width="106" height="160" rx="10" fill="#EA580C"/>
+  <rect x="256" y="218" width="106" height="160" rx="10" fill="#C2410C"/>
+  <rect x="132" y="172" width="248" height="54" rx="12" fill="#F97316"/>
+  <!-- Lime ribbon -->
+  <rect x="236" y="172" width="40" height="206" fill="#4D7C0F"/>
+  <rect x="150" y="280" width="212" height="34" fill="#4D7C0F"/>
+  <!-- Subtle A / B marks -->
+  <text x="193" y="266" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="800" font-size="38" fill="#FFFDF9">A</text>
+  <text x="319" y="266" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="800" font-size="38" fill="#FFFDF9">B</text>
+</svg>
